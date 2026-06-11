@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de CMD Avanzado</title>
+    <style>
+        body {
+            background-color: #0c0c0c;
+            color: #cccccc;
+            font-family: 'Consolas', 'Courier New', Courier, monospace;
+            margin: 0;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        #terminal-history {
+            flex-grow: 1;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            line-height: 1.4;
+            padding-bottom: 10px;
+        }
+
+        .command-line {
+            display: flex;
+            align-items: center;
+        }
+
+        .prompt {
+            color: #ffffff;
+            white-space: nowrap;
+            margin-right: 10px;
+        }
+
+        #cmd-input {
+            background: transparent;
+            border: none;
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 1rem;
+            flex-grow: 1;
+            outline: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        #terminal-history::-webkit-scrollbar {
+            width: 8px;
+        }
+        #terminal-history::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="terminal-history">Microsoft Windows [Versión 10.0.22631.3527]
+(c) Microsoft Corporation. Todos los derechos reservados.
+
+Escribe "help" para ver la lista de comandos disponibles.
+</div>
+
+    <div class="command-line">
+        <span class="prompt" id="cmd-prompt">C:\Users\Invitado&gt;</span>
+        <input type="text" id="cmd-input" autofocus autocomplete="off" spellcheck="false">
+    </div>
+
+    <script>
+        const input = document.getElementById('cmd-input');
+        const history = document.getElementById('terminal-history');
+        const promptElem = document.getElementById('cmd-prompt');
+
+        // Estado del sistema virtual
+        let currentPath = ["C:", "Users", "Invitado"];
+        let virtualFS = {
+            "C:": {
+                "Users": {
+                    "Invitado": {
+                        "Documentos": {},
+                        "Descargas": {},
+                        "nota.txt": "Archivo de texto de prueba."
+                    }
+                }
+            }
+        };
+        let activeTasks = [
+            { pid: "412", name: "svchost.exe" },
+            { pid: "1024", name: "chrome.exe" },
+            { pid: "2340", name: "explorer.exe" },
+            { pid: "3112", name: "cmd.exe" }
+        ];
+
+        function getPromptText() {
+            return currentPath.join("\\") + ">";
+        }
+
+        function updatePrompt() {
+            promptElem.innerText = getPromptText();
+        }
+
+        function getDirectory(pathArray) {
+            let current = virtualFS;
+            for (let dir of pathArray) {
+                if (current[dir]) {
+                    current = current[dir];
+                } else {
+                    return null;
+                }
+            }
+            return current;
+        }
+
+        function print(text) {
+            history.innerHTML += text + "\n";
+            history.scrollTop = history.scrollHeight;
+        }
+
+        // Simulación de procesos asíncronos (animaciones de carga)
+        function simularProceso(lineas, index, callback) {
+            if (index < lineas.length) {
+                print(lineas[index]);
+                setTimeout(() => {
+                    simularProceso(lineas, index + 1, callback);
+                }, 400);
+            } else {
+                callback();
+            }
+        }
+
+        // Diccionario de Ayuda Individual (comando /?)
+        const helpIndividual = {
+            'ipconfig': "Muestra la configuración de IP de Windows.",
+            'ping': "Envía paquetes de prueba a una dirección de red (Ejemplo: ping google.com).",
+            'systeminfo': "Muestra propiedades detalladas del sistema operativo.",
+            'hostname': "Muestra el nombre del equipo local.",
+            'ver': "Muestra la versión de Windows instalada.",
+            'whoami': "Muestra la información de usuario actual.",
+            'tasklist': "Muestra todas las tareas que se están ejecutando.",
+            'taskkill': "Termina un proceso en ejecución por su PID (Ejemplo: taskkill 1024).",
+            'start': "Abre una ventana simulada o inicia un programa.",
+            'mkdir': "Crea un nuevo directorio o carpeta.",
+            'md': "Crea un nuevo directorio o carpeta.",
+            'rmdir': "Elimina un directorio.",
+            'rd': "Elimina un directorio.",
+            'copy': "Copia uno o más archivos en otra ubicación.",
+            'xcopy': "Copia archivos y árboles de directorios.",
+            'robocopy': "Herramienta avanzada para copiar archivos y directorios.",
+            'move': "Mueve archivos de un directorio a otro.",
+            'help': "Proporciona información de ayuda para los comandos de Windows.",
+            'cls': "Limpia la pantalla de la terminal.",
+            'cd': "Cambia el directorio actual.",
+            'format': "Formatea un disco o partición (¡Peligroso!).",
+            'diskpart': "Administra las particiones de los discos duros.",
+            'del': "Elimina uno o más archivos."
+        };
+
+        input.addEventListener('keydown', function(event) {
+            if (event.key === 'Enter') {
+                const rawInput = input.value;
+                const cleanInput = rawInput.trim();
+                const parts = cleanInput.split(/\s+/);
+                const command = parts[0].toLowerCase();
+                const arg1 = parts[1];
+                const arg2 = parts[2];
+
+                if (cleanInput === '') {
+                    print(getPromptText());
+                    input.value = '';
+                    return;
+                }
+
+                // Imprimir el comando que escribió el usuario
+                print(getPromptText() + " " + rawInput);
+                input.disabled = true; // Bloquear entrada mientras se procesa
+
+                const terminarComando = () => {
+                    input.disabled = false;
+                    updatePrompt();
+                    input.focus();
+                    window.scrollTo(0, document.body.scrollHeight);
+                };
+
+                // Soporte universal para comandos con /?
+                if (cleanInput.endsWith('/?')) {
+                    const cmdBase = cleanInput.replace('/?', '').trim().toLowerCase();
+                    if (helpIndividual[cmdBase]) {
+                        print(helpIndividual[cmdBase]);
+                    } else {
+                        print(`Ayuda no encontrada para el comando "${cmdBase}".`);
+                    }
+                    terminarComando();
+                    input.value = '';
+                    return;
+                }
+
+                // LÓGICA DE LOS COMANDOS
+                switch (command) {
+                    // --- 1. RED E INTERNET ---
+                    case 'ipconfig':
+                        if (!arg1) {
+                            print("\nConfiguración IP de Windows\n\nAdaptador de Ethernet Ethernet0:\n   Sufijo DNS específico de la conexión. : \n   Vínculo: dirección IPv6 local . . . . . : fe80::d4a8:64fa:312b:811c%4\n   Dirección IPv4. . . . . . . . . . . . . . : 192.168.1.15\n   Máscara de subred . . . . . . . . . . . . : 255.255.255.0\n   Puerta de enlace predeterminada . . . . . : 192.168.1.1");
+                            terminarComando();
+                        } else if (arg1.toLowerCase() === '/all') {
+                            print("\nConfiguración IP de Windows\n\n   Nombre de host . . . . . . . . . . . . . : PC-EXPOSICION\n   Sufijo DNS principal . . . . . . . . . . : \n   Tipo de nodo. . . . . . . . . . . . . . . : híbrido\n   Enrutamiento IP habilitado. . . . . . . . : no\n   Proxy WINS habilitado . . . . . . . . . . : no\n\nAdaptador de Ethernet Ethernet0:\n   Dirección física. . . . . . . . . . . . . : 00-15-5D-03-1A-22\n   DHCP habilitado . . . . . . . . . . . . . : sí\n   Dirección IPv4. . . . . . . . . . . . . . : 192.168.1.15\n   Servidores DNS. . . . . . . . . . . . . . : 8.8.8.8\n                                               8.8.4.4");
+                            terminarComando();
+                        } else if (arg1.toLowerCase() === '/release') {
+                            print("Liberando dirección IP del adaptador Ethernet0...");
+                            setTimeout(() => {
+                                print("Configuración IP de Windows\n\nAdaptador Ethernet0:\n   Dirección IPv4. . . . . . . . . . . . . . : 0.0.0.0\n   Máscara de subred . . . . . . . . . . . . : 0.0.0.0");
+                                terminarComando();
+                            }, 1000);
+                        } else if (arg1.toLowerCase() === '/renew') {
+                            print("Solicitando nueva dirección IP al servidor DHCP...");
+                            setTimeout(() => {
+                                print("Configuración IP de Windows\n\nAdaptador Ethernet0:\n   Dirección IPv4. . . . . . . . . . . . . . : 192.168.1.88\n   Máscara de subred . . . . . . . . . . . . : 255.255.255.0");
+                                terminarComando();
+                            }, 1500);
+                        } else if (arg1.toLowerCase() === '/flushdns') {
+                            print("Vaciando la caché de resolución de DNS...");
+                            setTimeout(() => {
+                                print("Se vació con éxito la caché de resolución de DNS.");
+                                terminarComando();
+                            }, 800);
+                        } else {
+                            print(`Error: Parámetro no válido para ipconfig: "${arg1}"`);
+                            terminarComando();
+                        }
+                        break;
+
+                    case 'ping':
+                        let objetivo = arg1 || "127.0.0.1";
+                        let lineasPing = [
+                            `\nHaciendo ping a ${objetivo} con 32 bytes de datos:`,
+                            `Respuesta desde ${objetivo}: bytes=32 tiempo=12ms TTL=118`,
+                            `Respuesta desde ${objetivo}: bytes=32 tiempo=10ms TTL=118`,
+                            `Respuesta desde ${objetivo}: bytes=32 tiempo=15ms TTL=118`,
+                            `Respuesta desde ${objetivo}: bytes=32 tiempo=11ms TTL=118`,
+                            `\nEstadísticas de ping para ${objetivo}:\n    Paquetes: enviados = 4, recibidos = 4, perdidos = 0 (0% perdidos),\nTiempos aproximados de ida y vuelta en milisegundos:\n    Mínimo = 10ms, Máximo = 15ms, Media = 12ms`
+                        ];
+                        simularProceso(lineasPing, 0, terminarComando);
+                        break;
+
+                    // --- 2. INFORMACIÓN DEL SISTEMA ---
+                    case 'systeminfo':
+                        print("Cargando información del sistema...");
+                        setTimeout(() => {
+                            print("\nNombre del host:             PC-EXPOSICION\nNombre del SO:               Microsoft Windows 11 Pro\nVersión del SO:              10.0.22631 N/D compilación 22631\nFabricante del SO:           Microsoft Corporation\nConfiguración del SO:        Estación de trabajo independiente\nTipo de sistema:             x64-based PC\nProcesador(es):              1 procesador(es) instalado(s). [01]: Intel64 Family 6 Model 158\nCantidad de memoria física:  16,234 MB");
+                            terminarComando();
+                        }, 1200);
+                        break;
+
+                    case 'hostname':
+                        print("PC-EXPOSICION");
+                        terminarComando();
+                        break;
+
+                    case 'ver':
+                        print("Microsoft Windows [Versión 10.0.22631.3527]");
+                        terminarComando();
+                        break;
+
+                    case 'whoami':
+                        print("pc-exposicion\\invitado");
+                        terminarComando();
+                        break;
+
+                    // --- 3. PROCESOS Y TAREAS ---
+                    case 'tasklist':
+                        let salidaTasks = "\nNombre de imagen               PID       Nombre de sesión        Memoria\n========================= ======== ================ ============\n";
+                        activeTasks.forEach(t => {
+                            salidaTasks += `${t.name.padEnd(25)} ${t.pid.padEnd(8)} Console                 ${Math.floor(Math.random() * (45000 - 15000) + 15000)} KB\n`;
+                        });
+                        print(salidaTasks);
+                        terminarComando();
+                        break;
+
+                    case 'taskkill':
+                        if (!arg1) {
+                            print("ERROR: Sintaxis incorrecta. Uso obligatorio de PID (Ejemplo: taskkill 1024).");
+                        } else {
+                            let indexTask = activeTasks.findIndex(t => t.pid === arg1);
+                            if (indexTask !== -1) {
+                                print(`CORRECTO: El proceso con PID ${arg1} (${activeTasks[indexTask].name}) ha sido terminado.`);
+                                activeTasks.splice(indexTask, 1);
+                            } else {
+                                print(`ERROR: No se encontró el proceso con PID ${arg1}.`);
+                            }
+                        }
+                        terminarComando();
+                        break;
+
+                    case 'start':
+                        let programa = arg1 || "cmd.exe";
+                        print(`Iniciando instancia simulada de ${programa}...`);
+                        setTimeout(() => {
+                            print(`[Ventana secundaria]: Lanzamiento de ${programa} exitoso.`);
+                            terminarComando();
+                        }, 500);
+                        break;
+
+                    // --- 4. ARCHIVOS Y CARPETAS (Simulación en memoria) ---
+                    case 'mkdir':
+                    case 'md':
+                        if (!arg1) {
+                            print("La sintaxis del comando no es correcta.");
+                        } else {
+                            let currentDir = getDirectory(currentPath);
+                            if (currentDir && !currentDir[arg1]) {
+                                currentDir[arg1] = {};
+                                print(`Directorio creado con éxito: ${arg1}`);
+                            } else {
+                                print("Error: Subdirectorio ya existente o ruta inválida.");
+                            }
+                        }
+                        terminarComando();
+                        break;
+
+                    case 'rmdir':
+                    case 'rd':
+                        // Captura rmdir /s /q
+                        if (cleanInput.startsWith("rmdir /s /q") || cleanInput.startsWith("rd /s /q")) {
+                            let objetivoDir = parts[parts.length - 1];
+                            let currentDir = getDirectory(currentPath);
+                            if (currentDir && currentDir[objetivoDir]) {
+                                delete currentDir[objetivoDir];
+                                print(`\nEliminando recursivamente todo el árbol de directorios: ${objetivoDir}...`);
+                                print("Hecho.");
+                            } else {
+                                print("El sistema no puede encontrar el archivo especificado.");
+                            }
+                        } else {
+                            if (!arg1) {
+                                print("La sintaxis del comando no es correcta.");
+                            } else {
+                                let currentDir = getDirectory(currentPath);
+                                if (currentDir && currentDir[arg1]) {
+                                    delete currentDir[arg1];
+                                    print(`Directorio eliminado: ${arg1}`);
+                                } else {
+                                    print("El sistema no puede encontrar el archivo especificado.");
+                                }
+                            }
+                        }
+                        terminarComando();
+                        break;
+
+                    case 'copy':
+                        if (!arg1 || !arg2) {
+                            print("Sintaxis: copy [origen] [destino]");
+                        } else {
+                            print(`        1 archivo(s) copiado(s) de ${arg1} a ${arg2}.`);
+                        }
+                        terminarComando();
+                        break;
+
+                    case 'xcopy':
+                        if (!arg1 || !arg2) {
+                            print("Sintaxis: xcopy [origen] [destino]");
+                        } else {
+                            print(`C:\\${arg1}\nC:\\${arg1}\\sub-archivo.dat\n2 archivo(s) copiado(s).`);
+                        }
+                        terminarComando();
+                        break;
+
+                    case 'robocopy':
+                        if (!arg1 || !arg2) {
+                            print("Sintaxis: robocopy [origen] [destino]");
+                        } else {
+                            print("\n-------------------------------------------------------------------------------\n   ROBOCOPY     ::     Robust File Copy for Windows\n-------------------------------------------------------------------------------\n   Directorios copiados: 1\n   Archivos copiados: 5\n   Velocidad media: 145230 Bytes/seg.");
+                        }
+                        terminarComando();
+                        break;
+
+                    case 'move':
+                        if (!arg1 || !arg2) {
+                            print("Sintaxis: move [origen] [destino]");
+                        } else {
+                            print(`        1 archivo(s) movido(s) de ${arg1} a ${arg2}.`);
+                        }
+                        terminarComando();
+                        break;
+
+                    // --- 5. AYUDA Y NAVEGACIÓN ---
+                    case 'help':
+                        print("\nLista de Comandos Soportados en esta presentación:\n" +
+                              "==========================================================\n" +
+                              "  ipconfig, ipconfig /all, ipconfig /release, ipconfig /renew, ipconfig /flushdns\n" +
+                              "  ping [servidor]\n" +
+                              "  systeminfo, hostname, ver, whoami\n" +
+                              "  tasklist, taskkill [PID], start\n" +
+                              "  mkdir [nombre], rmdir [nombre], copy, xcopy, robocopy, move\n" +
+                              "  help, cls, cd [ruta], cd ..\n" +
+                              "  format, diskpart clean, del /s /q, rmdir /s /q\n" +
+                              "==========================================================\n" +
+                              "Sugerencia: Puedes usar [comando] /? para ver la descripción individual.");
+                        terminarComando();
+                        break;
+
+                    case 'cls':
+                        history.innerHTML = '';
+                        terminarComando();
+                        break;
+
+                    case 'cd':
+                        if (!arg1) {
+                            print(currentPath.join("\\"));
+                        } else if (arg1 === '..') {
+                            if (currentPath.length > 1) {
+                                currentPath.pop();
+                            }
+                        } else {
+                            let currentDir = getDirectory(currentPath);
+                            if (currentDir && currentDir[arg1] && typeof currentDir[arg1] === 'object') {
+                                currentPath.push(arg1);
+                            } else {
+                                print("El sistema no puede encontrar la ruta de acceso especificada.");
+                            }
+                        }
+                        terminarComando();
+                        break;
+
+                    // --- 6. COMANDOS PELIGROSOS ---
+                    case 'format':
+                        print("ADVERTENCIA: ¡TODOS LOS DATOS DE LA UNIDAD DE DISCO NO EXTRAÍBLE C: SE PERDERÁN!");
+                        print("¿Desea confirmar el formato (S/N)? s");
+                        let lineasFormat = [
+                            "Dando formato a C: con sistema de archivos NTFS...",
+                            "0% completado...", "25% completado...", "50% completado...", "75% completado...", "100% completado...",
+                            "\nError crítico de sistema: Acceso denegado (Simulado)."
+                        ];
+                        simularProceso(lineasFormat, 0, terminarComando);
+                        break;
+
+                    case 'diskpart':
+                        if (arg1 && arg1.toLowerCase() === 'clean') {
+                            print("DiskPart ha limpiado el disco satisfactoriamente (Simulación).");
+                        } else if (cleanInput === "diskpart clean") {
+                            print("DiskPart ha limpiado el disco satisfactoriamente (Simulación).");
+                        } else {
+                            print("Microsoft DiskPart versión 10.0.22631\nSintaxis del simulador requerida: 'diskpart clean'");
+                        }
+                        terminarComando();
+                        break;
+
+                    case 'del':
+                        // Captura del /s /q
+                        if (arg1 === '/s' && arg2 === '/q') {
+                            print("\nEliminando de forma silenciosa todos los archivos locales...");
+                            setTimeout(() => {
+                                let currentDir = getDirectory(currentPath);
+                                // Borrar archivos sueltos
+                                Object.keys(currentDir).forEach(key => {
+                                    if (typeof currentDir[key] === 'string') delete currentDir[key];
+                                });
+                                print("Limpieza forzada completada.");
+                                terminarComando();
+                            }, 1000);
+                        } else {
+                            print("Sintaxis simulada soportada: 'del /s /q'");
+                            terminarComando();
+                        }
+                        break;
+
+                    // Comando fallback si escribieron completo diskpart clean
+                    case 'diskpart clean':
+                        print("DiskPart ha limpiado el disco satisfactoriamente (Simulación).");
+                        terminarComando();
+                        break;
+
+                    default:
+                        // Captura rmdir /s /q y del /s /q alternativos si el parseador falla
+                        if (cleanInput.startsWith("del /s /q")) {
+                            print("\nEliminando de forma silenciosa todos los archivos locales...");
+                            print("Limpieza forzada completada.");
+                        } else {
+                            print(`'${command}' no se reconoce como un comando interno o externo,\nprograma o archivo por lotes ejecutable.`);
+                        }
+                        terminarComando();
+                        break;
+                }
+
+                input.value = '';
+            }
+        });
+
+        document.addEventListener('click', () => {
+            input.focus();
+        });
+    </script>
+</body>
+</html>
